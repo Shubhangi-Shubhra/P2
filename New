@@ -1,0 +1,138 @@
+ <flow name="get-kv-engine-flow">
+
+        <!-- Step 1: Store incoming headers into vault-details variable -->
+        <ee:transform doc:name="Set vault-details from Headers">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="vault-details"><![CDATA[%dw 2.0
+output application/java
+---
+{
+    "roleId"   : attributes.headers."RoleID",
+    "secretKeyName" : attributes.headers."Secretkeyname",
+    "ait"      : attributes.headers."AIT",
+    "lob"      : attributes.headers."LOB",
+    "transactionId" : attributes.headers."Transaction-ID"
+}]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+
+        <!-- Step 2: Get Secret ID (calls prewritten secret-id-main sub-flow) -->
+        <flow-ref doc:name="secret-id-main" name="secret-id-main" target="secretId" />
+
+        <!-- Step 3: Generate Vault Token (calls prewritten vault-token-generation sub-flow) -->
+        <flow-ref doc:name="vault-token-generation" name="vault-token-generation" />
+
+        <!-- Step 4: Build request params for GET call to Vault KV Engine -->
+        <ee:transform doc:name="Set requestParams for GET KV">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="requestParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+    "method"  : "GET",
+    "path"    : p('secure::vault.api.kv.secrets') ++ "/" ++ vars.'vault-details'.ait ++ "/" ++ vars.'vault-details'.secretKeyName,
+    "headers" : {
+        "x-vault-token" : vars.'vault-token'
+    },
+    "uriParams" : {}
+}]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+
+        <!-- Step 5: Call Vault KV system (calls prewritten vault-system-call sub-flow) -->
+        <flow-ref doc:name="vault-system-call" name="vault-system-call" />
+
+        <!-- Step 6: Transform and return the secret data as JSON -->
+        <ee:transform doc:name="Build Success Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "data"           : payload.data,
+    "transactionId"  : vars.'vault-details'.transactionId,
+    "lob"            : vars.'vault-details'.lob,
+    "ait"            : vars.'vault-details'.ait,
+    "secretKeyName"  : vars.'vault-details'.secretKeyName
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+
+    </flow>
+
+ <flow name="post-kv-engine-flow">
+
+        <!-- Step 1: Store incoming headers + body into variables -->
+        <ee:transform doc:name="Set vault-details and incoming payload">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="vault-details"><![CDATA[%dw 2.0
+output application/java
+---
+{
+    "roleId"        : attributes.headers."RoleID",
+    "secretKeyName" : attributes.headers."Secretkeyname",
+    "ait"           : attributes.headers."AIT",
+    "lob"           : attributes.headers."LOB",
+    "transactionId" : attributes.headers."Transaction-ID"
+}]]></ee:set-variable>
+                <ee:set-variable variableName="incomingPayload"><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+
+        <!-- Step 2: Get Secret ID (calls prewritten secret-id-main sub-flow) -->
+        <flow-ref doc:name="secret-id-main" name="secret-id-main" target="secretId" />
+
+        <!-- Step 3: Generate Vault Token (calls prewritten vault-token-generation sub-flow) -->
+        <flow-ref doc:name="vault-token-generation" name="vault-token-generation" />
+
+        <!-- Step 4: Build request params for POST call to Vault KV Engine -->
+        <ee:transform doc:name="Set requestParams for POST KV">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="requestParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+    "method"  : "POST",
+    "path"    : p('secure::vault.api.kv.secrets') ++ "/" ++ vars.'vault-details'.ait ++ "/" ++ vars.'vault-details'.secretKeyName,
+    "headers" : {
+        "x-vault-token"  : vars.'vault-token',
+        "content-type"   : "application/json"
+    },
+    "uriParams" : {},
+    "body"    : {
+        "data" : vars.incomingPayload
+    }
+}]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+
+        <!-- Step 5: Call Vault KV system (calls prewritten vault-system-call sub-flow) -->
+        <flow-ref doc:name="vault-system-call" name="vault-system-call" />
+
+        <!-- Step 6: Return success response -->
+        <ee:transform doc:name="Build Success Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "status"        : "success",
+    "message"       : "Secrets stored successfully in Vault KV Engine",
+    "transactionId" : vars.'vault-details'.transactionId,
+    "lob"           : vars.'vault-details'.lob,
+    "ait"           : vars.'vault-details'.ait,
+    "secretKeyName" : vars.'vault-details'.secretKeyName
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+
+    </flow>
+
+
